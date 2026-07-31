@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>PaperNote — живой блокнот</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        /* ---------- Общие стили ---------- */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body {
+            background: #f7f2e9;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            font-family: 'Georgia', serif;
+            touch-action: pan-y;
+        }
+
+        /* ---------- Панель блокнотов ---------- */
+        .notebook-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            background: rgba(255, 248, 235, 0.75);
+            backdrop-filter: blur(6px);
+            border-bottom: 1px solid rgba(200, 180, 160, 0.3);
+            flex-shrink: 0;
+            overflow-x: auto;
+            flex-wrap: nowrap;
+            -webkit-overflow-scrolling: touch;
+        }
+        .notebook-bar .nb-item {
+            flex-shrink: 0;
+            padding: 6px 14px;
+            border-radius: 20px;
+            background: rgba(200, 185, 165, 0.2);
+            border: 2px solid transparent;
+            font-size: 14px;
+            color: #4a3f35;
+            cursor: pointer;
+            transition: 0.2s;
+            white-space: nowrap;
+            position: relative;
+            touch-action: manipulation;
+        }
+        .notebook-bar .nb-item.active {
+            background: #d4c5b0;
+            border-color: #8b7a64;
+            font-weight: bold;
+        }
+        .notebook-bar .nb-item .del-btn {
+            display: inline-block;
+            margin-left: 6px;
+            color: #a00;
+            font-weight: bold;
+            cursor: pointer;
+            background: none;
+            border: none;
+            font-size: 14px;
+            padding: 0 4px;
+        }
+        .notebook-bar .nb-item .del-btn:active {
+            transform: scale(1.2);
+        }
+        .notebook-bar .add-btn {
+            flex-shrink: 0;
+            background: #d4c5b0;
+            border: none;
+            border-radius: 50%;
+            width: 32px;
+            height: 32px;
+            font-size: 22px;
+            font-weight: bold;
+            color: #3d342b;
+            cursor: pointer;
+            touch-action: manipulation;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            line-height: 1;
+            transition: 0.2s;
+        }
+        .notebook-bar .add-btn:active {
+            transform: scale(0.9);
+        }
+
+        /* ---------- Панель инструментов ---------- */
+        .toolbar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 8px 16px;
+            background: rgba(255, 248, 235, 0.7);
+            backdrop-filter: blur(8px);
+            border-bottom: 1px solid rgba(200, 180, 160, 0.3);
+            flex-shrink: 0;
+            flex-wrap: wrap;
+        }
+        .toolbar button {
+            background: none;
+            border: 2px solid #c4b5a0;
+            border-radius: 30px;
+            padding: 4px 12px;
+            font-size: 14px;
+            color: #4a3f35;
+            font-weight: bold;
+            transition: all 0.2s;
+            touch-action: manipulation;
+            background: rgba(255, 248, 235, 0.4);
+            flex-shrink: 0;
+            cursor: pointer;
+        }
+        .toolbar button.active {
+            background: #d4c5b0;
+            border-color: #8b7a64;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+        }
+        .toolbar .spacer {
+            flex: 1;
+        }
+        .color-picker {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+        }
+        .color-dot {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            border: 2px solid transparent;
+            transition: 0.2s;
+            cursor: pointer;
+        }
+        .color-dot.active {
+            border-color: #4a3f35;
+            transform: scale(1.1);
+        }
+
+        /* ---------- Палитра цветов бумаги ---------- */
+        .paper-palette {
+            display: flex;
+            gap: 8px;
+            padding: 6px 16px;
+            background: rgba(255, 248, 235, 0.5);
+            border-bottom: 1px solid rgba(200, 180, 160, 0.2);
+            flex-shrink: 0;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        .paper-palette span {
+            font-size: 12px;
+            color: #6a5f53;
+            margin-right: 4px;
+        }
+        .paper-swatch {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            border: 2px solid rgba(0,0,0,0.1);
+            cursor: pointer;
+            transition: 0.2s;
+            flex-shrink: 0;
+        }
+        .paper-swatch.active {
+            border-color: #4a3f35;
+            transform: scale(1.1);
+        }
+
+        /* ---------- Холст ---------- */
+        #canvas-container {
+            flex: 1;
+            position: relative;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+
+        /* ---------- Нижние кнопки ---------- */
+        .bottom-actions {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 16px;
+            background: rgba(255, 248, 235, 0.7);
+            backdrop-filter: blur(8px);
+            border-top: 1px solid rgba(200, 180, 160, 0.3);
+            flex-shrink: 0;
+            gap: 10px;
+        }
+        .bottom-actions button {
+            background: #d4c5b0;
+            border: none;
+            border-radius: 30px;
+            padding: 8px 20px;
+            font-size: 14px;
+            font-weight: bold;
+            color: #3d342b;
+            touch-action: manipulation;
+            flex: 1;
+            transition: 0.2s;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            cursor: pointer;
+        }
+        .bottom-actions button:active {
+            transform: scale(0.96);
+            background: #c4b5a0;
+        }
+
+        @media (max-width: 480px) {
+            .toolbar button { font-size: 12px; padding: 4px 10px; }
+            .color-dot { width: 24px; height: 24px; }
+            .notebook-bar .nb-item { font-size: 13px; padding: 4px 10px; }
+            .paper-swatch { width: 24px; height: 24px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="notebook-bar" id="notebookBar">
+        <button class="add-btn" id="addNotebookBtn">+</button>
+    </div>
+
+    <div class="toolbar" id="toolbar">
+        <button data-tool="pen" class="active">🖊 Ручка</button>
+        <button data-tool="pencil">✏️ Карандаш</button>
+        <button data-tool="marker">🖍 Маркер</button>
+        <div class="spacer"></div>
+        <div class="color-picker">
+            <span class="color-dot active" style="background:#2c1e16;" data-color="#2c1e16"></span>
+            <span class="color-dot" style="background:#b22234;" data-color="#b22234"></span>
+            <span class="color-dot" style="background:#1b4d3e;" data-color="#1b4d3e"></span>
+            <span class="color-dot" style="background:#3b2b1f;" data-color="#3b2b1f"></span>
+        </div>
+    </div>
+
+    <div class="paper-palette" id="paperPalette">
+        <span>Бумага:</span>
+        <span class="paper-swatch active" style="background:#f7f2e9;" data-color="#f7f2e9" title="Кремовый"></span>
+        <span class="paper-swatch" style="background:#ffffff;" data-color="#ffffff" title="Белый"></span>
+        <span class="paper-swatch" style="background:#ece8df;" data-color="#ece8df" title="Светло-серый"></span>
+        <span class="paper-swatch" style="background:#d9c9b0;" data-color="#d9c9b0" title="Крафт"></span>
+        <span class="paper-swatch" style="background:#f5ebd0;" data-color="#f5ebd0" title="Пергамент"></span>
+        <span class="paper-swatch" style="background:#3b3a36;" data-color="#3b3a36" title="Графит"></span>
+    </div>
+
+    <div id="canvas-container">
+        <canvas id="paperCanvas"></canvas>
+    </div>
+
+    <div class="bottom-actions">
+        <button id="clearBtn">🗑 Очистить</button>
+        <button id="saveBtn">💾 Сохранить PNG</button>
+    </div>
+
+    <script>
+        (function() {
+            // ---------- Telegram WebApp ----------
+            let tg = window.Telegram?.WebApp;
+            if (tg) {
+                try {
+                    tg.expand();
+                    tg.enableClosingConfirmation();
+                    tg.setHeaderColor('#f7f2e9');
+                    tg.setBackgroundColor('#f7f2e9');
+                } catch (e) {}
+            }
+
+            // ---------- Элементы ----------
+            const canvas = document.getElementById('paperCanvas');
+            const ctx = canvas.getContext('2d');
+            const container = document.getElementById('canvas-container');
+            const notebookBar = document.getElementById('notebookBar');
+
+            // ---------- Состояние ----------
+            let notebooks = [];
+            let activeNotebookId = null;
+            let currentTool = 'pen';
+            let currentColor = '#2c1e16';
+
+            let isDrawing = false;
+            let lastX = 0, lastY = 0;
+            let currentStrokePoints = [];
+            let currentStrokeColor = currentColor;
+            let currentStrokeTool = currentTool;
+            let isFirstPoint = true;
+            let lastVibrationTime = 0;
+            let lastSoundTime = 0;
+
+            let cssWidth = 0, cssHeight = 0;
+
+            // ---------- Вспомогательные функции ----------
+            function hexToRgb(hex) {
+                const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+                return result ? {
+                    r: parseInt(result[1], 16),
+                    g: parseInt(result[2], 16),
+                    b: parseInt(result[3], 16)
+                } : null;
+            }
+
+            function hexToRgba(hex, alpha) {
+                const rgb = hexToRgb(hex);
+                if (!rgb) return 'rgba(0,0,0,0)';
+                return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
+            }
+
+            function getToolConfig(tool) {
+                switch(tool) {
+                    case 'pen': return { width: 2.5, alpha: 0.95, blur: 0.5 };
+                    case 'pencil': return { width: 1.8, alpha: 0.7, blur: 0.2 };
+                    case 'marker': return { width: 6, alpha: 0.5, blur: 1.0 };
+                    default: return { width: 2.5, alpha: 0.95, blur: 0.5 };
+                }
+            }
+
+            function generateId() { return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
+
+            function createDefaultNotebook() {
+                return {
+                    id: generateId(),
+                    name: 'Мой блокнот',
+                    bgColor: '#f7f2e9',
+                    strokes: []
+                };
+            }
+
+            // ---------- Работа с localStorage ----------
+            function loadState() {
+                const saved = localStorage.getItem('papernote_data');
+                if (saved) {
+                    try {
+                        const parsed = JSON.parse(saved);
+                        if (Array.isArray(parsed) && parsed.length > 0) {
+                            notebooks = parsed;
+                            notebooks.forEach(nb => {
+                                if (!nb.strokes) nb.strokes = [];
+                                if (!nb.bgColor) nb.bgColor = '#f7f2e9';
+                            });
+                            activeNotebookId = notebooks[0].id;
+                            return;
+                        }
+                    } catch (e) {}
+                }
+                const def = createDefaultNotebook();
+                notebooks = [def];
+                activeNotebookId = def.id;
+                saveState();
+            }
+
+            function saveState() {
+                try {
+                    localStorage.setItem('papernote_data', JSON.stringify(notebooks));
+                } catch (e) {
+                    console.warn('Не удалось сохранить данные:', e);
+                }
+            }
+
+            function getActiveNotebook() {
+                return notebooks.find(nb => nb.id === activeNotebookId) || notebooks[0];
+            }
+
+            // ---------- Рисование ----------
+            function drawPaperTexture(color) {
+                const w = canvas.width;
+                const h = canvas.height;
+                const imageData = ctx.createImageData(w, h);
+                const data = imageData.data;
+
+                let baseR = 247, baseG = 242, baseB = 233;
+                if (color) {
+                    const rgb = hexToRgb(color);
+                    if (rgb) {
+                        baseR = rgb.r;
+                        baseG = rgb.g;
+                        baseB = rgb.b;
+                    }
+                }
+
+                for (let i = 0; i < data.length; i += 4) {
+                    const noise = (Math.random() - 0.5) * 12;
+                    data[i] = Math.min(255, Math.max(0, baseR + noise));
+                    data[i+1] = Math.min(255, Math.max(0, baseG + noise));
+                    data[i+2] = Math.min(255, Math.max(0, baseB + noise));
+                    data[i+3] = 255;
+                }
+                ctx.putImageData(imageData, 0, 0);
+            }
+
+            function drawLineSegment(x1, y1, x2, y2, color, tool, pressure = 0.5) {
+                const cfg = getToolConfig(tool);
+                const baseWidth = cfg.width;
+                const pressureFactor = 0.5 + pressure * 0.8;
+                const width = baseWidth * pressureFactor;
+
+                ctx.save();
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.shadowColor = 'transparent';
+
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.strokeStyle = color;
+                ctx.globalAlpha = cfg.alpha;
+                ctx.lineWidth = width;
+                ctx.stroke();
+
+                if (tool === 'pen') {
+                    ctx.save();
+                    ctx.shadowBlur = 2;
+                    ctx.shadowColor = hexToRgba(color, 0.3);
+                    ctx.globalAlpha = 0.2;
+                    ctx.lineWidth = width * 1.6;
+                    ctx.beginPath();
+                    ctx.moveTo(x1, y1);
+                    ctx.lineTo(x2, y2);
+                    ctx.stroke();
+                    ctx.restore();
+                } else if (tool === 'marker') {
+                    ctx.save();
+                    const blur = cfg.blur || 1.0;
+                    ctx.shadowBlur = blur * 4;
+                    ctx.shadowColor = hexToRgba(color, 0.25);
+                    ctx.globalAlpha = cfg.alpha * 0.6;
+                    ctx.lineWidth = width;
+                    ctx.beginPath();
+                    ctx.moveTo(x1, y1);
+                    ctx.lineTo(x2, y2);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            }
+
+            function redrawAll() {
+                const nb = getActiveNotebook();
+                if (!nb) return;
+                drawPaperTexture(nb.bgColor || '#f7f2e9');
+
+                const strokes = nb.strokes || [];
+                for (const stroke of strokes) {
+                    const points = stroke.points;
+                    if (points.length < 2) continue;
+                    for (let i = 1; i < points.length; i++) {
+                        const p1 = points[i-1];
+                        const p2 = points[i];
+                        const x1 = p1.x * cssWidth;
+                        const y1 = p1.y * cssHeight;
+                        const x2 = p2.x * cssWidth;
+                        const y2 = p2.y * cssHeight;
+                        drawLineSegment(x1, y1, x2, y2, stroke.color, stroke.tool, p2.pressure || 0.5);
+                    }
+                }
+            }
+
+            // ---------- Рисование в реальном времени ----------
+            function addPoint(x, y, pressure) {
+                if (isFirstPoint) {
+                    currentStrokePoints.push({ x, y, pressure });
+                    isFirstPoint = false;
+                    lastX = x;
+                    lastY = y;
+                    return;
+                }
+                drawLineSegment(lastX, lastY, x, y, currentStrokeColor, currentStrokeTool, pressure);
+                currentStrokePoints.push({ x, y, pressure });
+                lastX = x;
+                lastY = y;
+            }
+
+            function finishStroke() {
+                if (currentStrokePoints.length > 1) {
+                    const nb = getActiveNotebook();
+                    if (nb) {
+                        const w = cssWidth || 1;
+                        const h = cssHeight || 1;
+                        const normalizedPoints = currentStrokePoints.map(p => ({
+                            x: p.x / w,
+                            y: p.y / h,
+                            pressure: p.pressure || 0.5
+                        }));
+                        nb.strokes.push({
+                            points: normalizedPoints,
+                            color: currentStrokeColor,
+                            tool: currentStrokeTool
+                        });
+                        saveState();
+                    }
+                }
+                currentStrokePoints = [];
+                isFirstPoint = true;
+                isDrawing = false;
+            }
+
+            // ---------- Получение координат ----------
+            function getCanvasCoords(e) {
+                const rect = canvas.getBoundingClientRect();
+                let clientX, clientY;
+                if (e.touches && e.touches.length > 0) {
+                    clientX = e.touches[0].clientX;
+                    clientY = e.touches[0].clientY;
+                } else if (e.changedTouches && e.changedTouches.length > 0) {
+                    clientX = e.changedTouches[0].clientX;
+                    clientY = e.changedTouches[0].clientY;
+                } else {
+                    clientX = e.clientX;
+                    clientY = e.clientY;
+                }
+                return {
+                    x: (clientX - rect.left),
+                    y: (clientY - rect.top)
+                };
+            }
+
+            function getPressure(e) {
+                if (e.touches && e.touches[0].force !== undefined) {
+                    return Math.min(1, e.touches[0].force || 0.5);
+                }
+                return 0.5;
+            }
+
+            // ---------- Тактильная отдача и звук ----------
+            function triggerHaptic(style = 'light') {
+                const now = Date.now();
+                if (now - lastVibrationTime < 30) return;
+                lastVibrationTime = now;
+                if (tg?.HapticFeedback) {
+                    try {
+                        tg.HapticFeedback.impactOccurred(style);
+                        return;
+                    } catch(e) {}
+                }
+                if (navigator.vibrate) {
+                    const duration = style === 'light' ? 8 : (style === 'medium' ? 15 : 25);
+                    navigator.vibrate(duration);
+                }
+            }
+
+            let audioCtx = null;
+            function playPenSound(style = 'pen') {
+                const now = Date.now();
+                if (now - lastSoundTime < 30) return;
+                lastSoundTime = now;
+                try {
+                    if (!audioCtx) {
+                        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    }
+                    if (audioCtx.state === 'suspended') {
+                        audioCtx.resume();
+                    }
+                    const oscillator = audioCtx.createOscillator();
+                    const gainNode = audioCtx.createGain();
+                    oscillator.connect(gainNode);
+                    gainNode.connect(audioCtx.destination);
+
+                    let frequency = 2000, duration = 0.03, volume = 0.04;
+                    if (style === 'pen') {
+                        frequency = 2500 + Math.random() * 500;
+                        duration = 0.025;
+                    } else if (style === 'pencil') {
+                        frequency = 4000 + Math.random() * 1000;
+                        duration = 0.015;
+                        volume = 0.03;
+                    } else if (style === 'marker') {
+                        frequency = 800 + Math.random() * 300;
+                        duration = 0.05;
+                        volume = 0.06;
+                    }
+
+                    oscillator.type = 'sawtooth';
+                    oscillator.frequency.setValueAtTime(frequency, audioCtx.currentTime);
+                    gainNode.gain.setValueAtTime(volume, audioCtx.currentTime);
+                    gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                    oscillator.start(audioCtx.currentTime);
+                    oscillator.stop(audioCtx.currentTime + duration);
+                } catch(e) {}
+            }
+
+            // ---------- События касаний ----------
+            function handleTouchStart(e) {
+                e.preventDefault();
+                const pos = getCanvasCoords(e);
+                const pressure = getPressure(e);
+                isDrawing = true;
+                currentStrokeColor = currentColor;
+                currentStrokeTool = currentTool;
+                currentStrokePoints = [];
+                isFirstPoint = true;
+                lastX = pos.x;
+                lastY = pos.y;
+                addPoint(pos.x, pos.y, pressure);
+                triggerHaptic('light');
+                playPenSound(currentTool);
+            }
+
+            function handleTouchMove(e) {
+                e.preventDefault();
+                if (!isDrawing) return;
+                const pos = getCanvasCoords(e);
+                const pressure = getPressure(e);
+                addPoint(pos.x, pos.y, pressure);
+                if (Math.hypot(pos.x - lastX, pos.y - lastY) > 3) {
+                    triggerHaptic('soft');
+                }
+            }
+
+            function handleTouchEnd(e) {
+                e.preventDefault();
+                if (isDrawing) {
+                    finishStroke();
+                    triggerHaptic('medium');
+                }
+            }
+
+            function handleTouchCancel(e) {
+                e.preventDefault();
+                if (isDrawing) {
+                    finishStroke();
+                }
+                currentStrokePoints = [];
+                isFirstPoint = true;
+                isDrawing = false;
+            }
+
+            // ---------- События мыши ----------
+            function handleMouseDown(e) {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                const pos = getCanvasCoords(e);
+                isDrawing = true;
+                currentStrokeColor = currentColor;
+                currentStrokeTool = currentTool;
+                currentStrokePoints = [];
+                isFirstPoint = true;
+                lastX = pos.x;
+                lastY = pos.y;
+                addPoint(pos.x, pos.y, 0.5);
+                playPenSound(currentTool);
+            }
+
+            function handleMouseMove(e) {
+                if (!isDrawing) return;
+                const pos = getCanvasCoords(e);
+                addPoint(pos.x, pos.y, 0.5);
+            }
+
+            function handleMouseUp(e) {
+                if (isDrawing) {
+                    finishStroke();
+                }
+            }
+
+            // ---------- Управление блокнотами ----------
+            function renderNotebookBar() {
+                notebookBar.innerHTML = '';
+                notebooks.forEach(nb => {
+                    const span = document.createElement('span');
+                    span.className = 'nb-item' + (nb.id === activeNotebookId ? ' active' : '');
+                    span.dataset.id = nb.id;
+                    span.textContent = nb.name;
+
+                    const del = document.createElement('button');
+                    del.className = 'del-btn';
+                    del.textContent = '✕';
+                    del.addEventListener('click', function(e) {
+                        e.stopPropagation();
+                        deleteNotebook(nb.id);
+                    });
+                    span.appendChild(del);
+
+                    span.addEventListener('click', function(e) {
+                        if (e.target.classList.contains('del-btn')) return;
+                        switchNotebook(nb.id);
+                    });
+
+                    span.addEventListener('dblclick', function(e) {
+                        e.stopPropagation();
+                        renameNotebook(nb.id);
+                    });
+
+                    notebookBar.appendChild(span);
+                });
+                const newAddBtn = document.createElement('button');
+                newAddBtn.className = 'add-btn';
+                newAddBtn.textContent = '+';
+                newAddBtn.id = 'addNotebookBtn';
+                newAddBtn.addEventListener('click', addNotebook);
+                notebookBar.appendChild(newAddBtn);
+            }
+
+            function addNotebook() {
+                const name = prompt('Введите название блокнота:', 'Блокнот ' + (notebooks.length + 1));
+                if (name === null || name.trim() === '') return;
+                const newNb = {
+                    id: generateId(),
+                    name: name.trim(),
+                    bgColor: '#f7f2e9',
+                    strokes: []
+                };
+                notebooks.push(newNb);
+                saveState();
+                switchNotebook(newNb.id);
+            }
+
+            function deleteNotebook(id) {
+                if (notebooks.length <= 1) {
+                    alert('Нельзя удалить последний блокнот.');
+                    return;
+                }
+                const nb = notebooks.find(n => n.id === id);
+                if (!nb) return;
+                if (!confirm(`Удалить блокнот "${nb.name}"?`)) return;
+                notebooks = notebooks.filter(n => n.id !== id);
+                if (activeNotebookId === id) {
+                    activeNotebookId = notebooks[0].id;
+                }
+                saveState();
+                // Обновляем палитру бумаги
+                const newNb = getActiveNotebook();
+                document.querySelectorAll('.paper-swatch').forEach(el => {
+                    el.classList.toggle('active', el.dataset.color === newNb.bgColor);
+                });
+                renderNotebookBar();
+                redrawAll();
+            }
+
+            function switchNotebook(id) {
+                if (id === activeNotebookId) return;
+                if (isDrawing) {
+                    finishStroke();
+                }
+                activeNotebookId = id;
+                const nb = getActiveNotebook();
+                if (nb) {
+                    document.querySelectorAll('.paper-swatch').forEach(el => {
+                        el.classList.toggle('active', el.dataset.color === nb.bgColor);
+                    });
+                }
+                renderNotebookBar();
+                redrawAll();
+            }
+
+            function renameNotebook(id) {
+                const nb = notebooks.find(n => n.id === id);
+                if (!nb) return;
+                const newName = prompt('Новое название:', nb.name);
+                if (newName === null || newName.trim() === '') return;
+                nb.name = newName.trim();
+                saveState();
+                renderNotebookBar();
+            }
+
+            // ---------- Смена цвета бумаги ----------
+            function setPaperColor(color) {
+                const nb = getActiveNotebook();
+                if (!nb) return;
+                nb.bgColor = color;
+                saveState();
+                redrawAll();
+                document.querySelectorAll('.paper-swatch').forEach(el => {
+                    el.classList.toggle('active', el.dataset.color === color);
+                });
+            }
+
+            // ---------- Очистка и сохранение ----------
+            function clearCanvas() {
+                const nb = getActiveNotebook();
+                if (nb) {
+                    nb.strokes = [];
+                    saveState();
+                    redrawAll();
+                }
+                if (tg?.HapticFeedback) {
+                    tg.HapticFeedback.notificationOccurred('success');
+                }
+            }
+
+            function saveCanvas() {
+                try {
+                    const link = document.createElement('a');
+                    link.download = 'papernote_' + Date.now() + '.png';
+                    link.href = canvas.toDataURL('image/png');
+                    link.click();
+                    if (tg?.HapticFeedback) {
+                        tg.HapticFeedback.notificationOccurred('success');
+                    }
+                } catch (e) {
+                    console.warn('Save failed:', e);
+                }
+            }
+
+            // ---------- Изменение размера ----------
+            function resizeCanvas() {
+                if (isDrawing) {
+                    finishStroke();
+                }
+                const rect = container.getBoundingClientRect();
+                const dpr = window.devicePixelRatio || 1;
+                cssWidth = rect.width;
+                cssHeight = rect.height;
+
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                canvas.width = rect.width * dpr;
+                canvas.height = rect.height * dpr;
+                canvas.style.width = rect.width + 'px';
+                canvas.style.height = rect.height + 'px';
+                ctx.scale(dpr, dpr);
+
+                redrawAll();
+            }
+
+            // ---------- Инициализация ----------
+            function initUI() {
+                document.querySelectorAll('[data-tool]').forEach(btn => {
+                    btn.addEventListener('click', function(e) {
+                        document.querySelectorAll('[data-tool]').forEach(b => b.classList.remove('active'));
+                        this.classList.add('active');
+                        currentTool = this.dataset.tool;
+                        playPenSound(currentTool);
+                    });
+                });
+
+                document.querySelectorAll('.color-dot').forEach(dot => {
+                    dot.addEventListener('click', function(e) {
+                        document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+                        this.classList.add('active');
+                        currentColor = this.dataset.color;
+                    });
+                });
+
+                document.querySelectorAll('.paper-swatch').forEach(sw => {
+                    sw.addEventListener('click', function(e) {
+                        setPaperColor(this.dataset.color);
+                    });
+                });
+
+                document.getElementById('clearBtn').addEventListener('click', clearCanvas);
+                document.getElementById('saveBtn').addEventListener('click', saveCanvas);
+
+                canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
+                canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
+                canvas.addEventListener('touchend', handleTouchEnd, { passive: false });
+                canvas.addEventListener('touchcancel', handleTouchCancel, { passive: false });
+
+                canvas.addEventListener('mousedown', handleMouseDown);
+                canvas.addEventListener('mousemove', handleMouseMove);
+                canvas.addEventListener('mouseup', handleMouseUp);
+                canvas.addEventListener('mouseleave', handleMouseUp);
+                canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+                document.body.addEventListener('touchmove', function(e) {
+                    if (e.target === canvas) e.preventDefault();
+                }, { passive: false });
+
+                window.addEventListener('resize', resizeCanvas);
+                if (window.ResizeObserver) {
+                    const ro = new ResizeObserver(() => resizeCanvas());
+                    ro.observe(container);
+                }
+
+                loadState();
+                const nb = getActiveNotebook();
+                if (nb) {
+                    document.querySelectorAll('.paper-swatch').forEach(el => {
+                        el.classList.toggle('active', el.dataset.color === nb.bgColor);
+                    });
+                }
+                renderNotebookBar();
+                setTimeout(resizeCanvas, 50);
+
+                if (tg) {
+                    tg.ready();
+                }
+
+                console.log('📓 PaperNote — финальная версия');
+            }
+
+            initUI();
+        })();
+    </script>
+</body>
+</html>
